@@ -21,6 +21,8 @@ learner Integration Task page, and this docstring -- per the Evaluation
 Methodology Rule.
 """
 
+from __future__ import annotations
+
 import json
 import os
 from typing import Tuple
@@ -30,23 +32,74 @@ import httpx
 from lib.ner_scorer import compute_micro_f1
 
 
-API_URL = os.environ.get("API_URL", "http://localhost:8000")
-FIXTURE_PATH = os.path.join(os.path.dirname(__file__), "data", "ner_conll30.json")
+API_URL = os.environ.get(
+    "API_URL",
+    "http://localhost:8000",
+)
+
+FIXTURE_PATH = os.path.join(
+    os.path.dirname(__file__),
+    "data",
+    "ner_conll30.json",
+)
 
 
 def load_fixture():
-    """Return the gold fixture as a list of {document_id, text, gold_entities}."""
-    with open(FIXTURE_PATH) as fh:
+    """Return the gold fixture as a list of documents."""
+
+    with open(FIXTURE_PATH, "r") as fh:
         return json.load(fh)
 
 
 def run() -> Tuple[float, float, float, list]:
-    """Run the harness end-to-end. Returns (precision, recall, f1, per_doc_results)."""
-    # TODO: implement per the methodology.
-    # Steps:
-    #   1. Load the gold fixture.
-    #   2. For each document, POST /extract and collect the returned entities.
-    #   3. Build per-document prediction and gold mappings keyed by document_id.
-    #   4. Compute micro-averaged F1 across all documents and return the scores
-    #      plus per-document data for the report.
-    raise NotImplementedError
+    """Run the harness end-to-end.
+
+    Returns:
+        precision,
+        recall,
+        f1,
+        per_doc_results
+    """
+
+    fixture = load_fixture()
+
+    predictions_by_doc = {}
+
+    timeout = httpx.Timeout(60.0)
+
+    with httpx.Client(timeout=timeout) as client:
+
+        for doc in fixture:
+
+            document_id = doc["document_id"]
+
+            response = client.post(
+                f"{API_URL}/extract",
+                json={
+                    "text": doc["text"]
+                },
+            )
+
+            response.raise_for_status()
+
+            body = response.json()
+
+            entities = body.get(
+                "entities",
+                [],
+            )
+
+            predictions_by_doc[document_id] = entities
+
+
+    precision, recall, f1, per_doc_results = compute_micro_f1(
+        fixture,
+        predictions_by_doc,
+    )
+
+    return (
+        precision,
+        recall,
+        f1,
+        per_doc_results,
+    )
